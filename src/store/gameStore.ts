@@ -6,6 +6,7 @@ interface GameStore {
   muted: boolean;
   setBest: (b: number) => void;
   toggleMuted: () => void;
+  setMuted: (muted: boolean) => void;
 }
 
 export const useGameStore = create<GameStore>()(
@@ -15,7 +16,8 @@ export const useGameStore = create<GameStore>()(
       muted: false,
       setBest: (b) => set({ best: b }),
       toggleMuted: () => set((s) => ({ muted: !s.muted })),
+      setMuted: (muted) => set({ muted }),
     }),
-    { name: "antjump-store" }
+    { name: "stardefender-store" }
   )
 );

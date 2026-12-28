@@ -1,4 +1,4 @@
-# How to Publish App - Ant Jump Free4Talk External App
+# How to Publish App - Star Defender Free4Talk External App
 
 This document explains the hosting requirements and how to submit your app for publication.
 
@@ -22,13 +22,12 @@ These files must be present in your GitHub repository:
       name="viewport"
       content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <title>Ant Jump</title>
+    <title>Star Defender</title>
     <link
       rel="icon"
-      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦗</text></svg>"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚀</text></svg>"
     />
-    <script src="/assets/free4talk.js"></script>
-    <script src="/assets/main.js"></script>
+    <script src="/free4talk.js"></script>
   </head>
   <body>
     <div id="root"></div>
@@ -62,18 +61,20 @@ Your repository should have the following structure:
 
 ```
 your-repo/
-├── index.html          # Required - app entry point
-├── icon.png            # Required - 48x48 PNG icon
+├── index.html                  # Required - app entry point
+├── icon.png                    # Required - 48x48 PNG icon
 ├── public/
-│   ├── assets/
-│   │   ├── free4talk.js
-│   │   └── main.js
-│   └── favicon.svg
+│   ├── free4talk.js            # Vendored Free4Talk API library
+│   ├── icon.png                # 48x48 app icon
+│   ├── favicon.svg
+│   └── icons.svg
 ├── src/
 │   ├── App.tsx
 │   ├── main.tsx
-│   ├── components/
-│   └── utils/
+│   ├── components/StarDefender.tsx
+│   ├── store/
+│   └── utils/starDefender.ts
+├── tests/
 ├── vite.config.ts
 ├── eslint.config.js
 ├── tsconfig.json
@@ -89,8 +90,8 @@ Send email to: **free4talk.help@gmail.com**
 ```
 Subject: Request to Publish an External App on Free4Talk
 
-App Name: Ant Jump
-App Description: A React-based arcade game where an ant climbs platforms.
+App Name: Star Defender
+App Description: A React-based space shooter where you dodge waves of enemies and survive as long as you can.
 GitHub Username: your-username
 GitHub Repository: your-repo
 App Path: /
@@ -99,10 +100,10 @@ Contact Email: developer@example.com
 
 ### Information Required
 
-- **App Name**: Display name for your app
-- **App Description**: Brief description of your app (max 200 characters)
+- **App Name**: Display name for your app (max 20 characters)
+- **App Description**: Brief description of your app (max 150 characters)
 - **GitHub Username**: Your GitHub username
-- **GitHub Repository**: Repository name (e.g., `ant-jump`)
+- **GitHub Repository**: Repository name (e.g., `star-defender`)
 - **App Path**: Path within repo where `index.html` lives (usually `/`)
 - **Contact Email**: Your developer contact email
 
@@ -163,10 +164,12 @@ Before submitting for publication, ensure:
 1. ✅ App loads correctly at `http://localhost:5173/`
 2. ✅ Free4Talk initialization works (`free4talk:ready` event)
 3. ✅ Participant info receives (`free4talk:me` event)
-4. ✅ Display mode handling works (mute/unmute)
-5. ✅ Message sending/receiving works via TCP/UDP
-6. ✅ Profile iframes render correctly
-7. ✅ All required files are present (`index.html`, `icon.png`)
-8. ✅ GitHub Pages builds successfully
-9. ✅ No console errors when running in Free4Talk iframe
-10. ✅ Content policy compliance verified
+4. ✅ Display mode handling works (mute on MINIMIZED, restore on NORMAL)
+5. ✅ A game starts, scores, and ends correctly
+6. ✅ PLAY AGAIN resets score/wave/lives
+7. ✅ Reload shows the persisted best and mute state
+8. ✅ Share score copies the score/wave/URL (or falls back cleanly)
+9. ✅ All required files are present (`index.html`, `icon.png`)
+10. ✅ GitHub Pages builds successfully
+11. ✅ No console errors when running in Free4Talk iframe
+12. ✅ Content policy compliance verified

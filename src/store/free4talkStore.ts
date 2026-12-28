@@ -10,14 +10,14 @@ export type Free4TalkDisplayMode = "NORMAL" | "MINIMIZED";
 interface Free4TalkStore {
   me: Free4TalkParticipant | null;
   participantList: Free4TalkParticipant[];
-  participantScores: Record<string, number>; // id → best height in meters
+  participantScores: Record<string, number>; // id → score
   displayMode: Free4TalkDisplayMode | null;
   isReady: boolean;
-  myBestHeight: number; // local player's best height in pixels (for sharing)
+  myBestScore: number; // local player's best score (for sharing)
   setMe: (me: Free4TalkParticipant | null) => void;
   setParticipantList: (participantList: Free4TalkParticipant[]) => void;
   setParticipantScore: (id: string, score: number) => void;
-  setMyBestHeight: (height: number) => void;
+  setMyBestScore: (score: number) => void;
   setDisplayMode: (displayMode: Free4TalkDisplayMode | null) => void;
   setReady: (isReady: boolean) => void;
 }
@@ -26,7 +26,7 @@ export const useFree4TalkStore = create<Free4TalkStore>()((set) => ({
   me: null,
   participantList: [],
   participantScores: {},
-  myBestHeight: 0,
+  myBestScore: 0,
   displayMode: null,
   isReady: false,
   setMe: (me) => set({ me }),
@@ -37,7 +37,7 @@ export const useFree4TalkStore = create<Free4TalkStore>()((set) => ({
       scores[id] = score;
       return { participantScores: scores };
     }),
-  setMyBestHeight: (height) => set({ myBestHeight: height }),
+  setMyBestScore: (score) => set({ myBestScore: score }),
   setDisplayMode: (displayMode) => set({ displayMode }),
   setReady: (isReady) => set({ isReady }),
 }));

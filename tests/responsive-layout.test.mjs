@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 const css = readFileSync(new URL("../src/App.css", import.meta.url), "utf8");
 const gameComponent = readFileSync(
-  new URL("../src/components/Game.tsx", import.meta.url),
+  new URL("../src/components/StarDefender.tsx", import.meta.url),
   "utf8",
 );
 
@@ -26,7 +26,12 @@ test("scales overlay layout with the rendered game canvas", () => {
   assert.match(rule(".tip"), /font-size:\s*clamp\([^;]*cqi/);
 });
 
-test("uses the larger canvas size in both layout rules", () => {
-  assert.match(rule(".wrap"), /width:\s*min\(520px, 100%, max\(200px, calc\(\(100svh - 32px\) \* 0\.656\)\)\)/);
-  assert.match(gameComponent, /width: "min\(520px, 100%, max\(200px, calc\(\(100svh - 32px\) \* \.656\)\)\)"/);
+test("uses the 460x640 canvas aspect in the layout rules", () => {
+  assert.match(
+    rule(".wrap"),
+    /width:\s*min\(460px, 100%, max\(200px, calc\(\(100svh - 130px\) \* 0\.719\)\)\)/,
+  );
+  assert.match(css, /100vh - 130px\) \* 0\.719/);
+  assert.match(gameComponent, /width=\{WIDTH\}/);
+  assert.match(gameComponent, /height=\{HEIGHT\}/);
 });

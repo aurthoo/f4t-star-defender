@@ -38,8 +38,8 @@ body {
   position: relative;
   container-type: inline-size;
 
-  width: min(520px, 100%, max(200px, calc((100vh - 32px) * 0.656)));
-  width: min(520px, 100%, max(200px, calc((100svh - 32px) * 0.656)));
+  width: min(460px, 100%, max(200px, calc((100vh - 130px) * 0.719)));
+  width: min(460px, 100%, max(200px, calc((100svh - 130px) * 0.719)));
   border-radius: 16px;
   overflow: hidden;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
@@ -91,9 +91,9 @@ canvas {
   right: 12px;
   background: rgba(255, 255, 255, 0.2);
   border-radius: 10px;
-  width: 30px;
-  height: 30px;
-  font-size: 15px;
+  width: 40px;
+  height: 40px;
+  font-size: 18px;
   padding: 0;
   cursor: pointer;
   z-index: 5;

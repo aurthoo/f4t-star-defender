@@ -1,10 +1,10 @@
-# Ant Jump - Agents Documentation
+# Star Defender - Agents Documentation
 
-This document provides guidelines and instructions for agents working on the Ant Jump Free4Talk External App project.
+This document provides guidelines and instructions for agents working on the Star Defender Free4Talk External App project.
 
 ## Project Overview
 
-Ant Jump is a React + TypeScript + Vite-based arcade game that runs as an External App within Free4Talk rooms. The game involves an ant bouncing off platforms to climb as high as possible.
+Star Defender is a React + TypeScript + Vite-based space shooter that runs as an External App within Free4Talk rooms. The player's ship auto-fires; they move it with the mouse, touch, or arrow keys / A-D to dodge enemy waves and survive as long as possible. The game has 3 lives, endless waves, escalating enemy speed and fire rate, and a persistent best score.
 
 ## Development Commands
 
@@ -13,8 +13,8 @@ Ant Jump is a React + TypeScript + Vite-based arcade game that runs as an Extern
 | `pnpm dev`     | Start development server at http://localhost:5173 |
 | `pnpm build`   | Build production bundle (`tsc -b && vite build`)  |
 | `pnpm preview` | Preview production build                          |
-| `pnpm lint`    | Run ESLint type checking                          |
-| `pnpm test`    | Run tests (if applicable)                         |
+| `pnpm lint`    | Run ESLint                                        |
+| `pnpm test`    | Run unit tests (Node test runner)                 |
 
 ## Code Style Guidelines
 
@@ -36,51 +36,57 @@ Ant Jump is a React + TypeScript + Vite-based arcade game that runs as an Extern
 ### Game Store (Zustand)
 
 - Store located at `src/store/gameStore.ts`
-- Uses `persist` middleware with name `antjump-store`
-- State: `best` (number), `muted` (boolean)
-- Actions: `setBest`, `toggleMuted`
+- Uses `persist` middleware with name `stardefender-store`
+- State: `best` (number, score), `muted` (boolean)
+- Actions: `setBest`, `toggleMuted`, `setMuted`
 
 ### Free4Talk Store (Zustand)
 
 - Store located at `src/store/free4talkStore.ts`
-- In-memory shared state: `me`, `participantList`, `displayMode`, and `isReady`
-- Actions: `setMe`, `setParticipantList`, `setDisplayMode`, `setReady`
+- In-memory shared state: `me`, `participantList`, `participantScores`, `displayMode`, `isReady`, and `myBestScore`
+- Actions: `setMe`, `setParticipantList`, `setParticipantScore`, `setMyBestScore`, `setDisplayMode`, `setReady`
 - The Free4Talk client stays outside the store and is cached in `App.tsx` with a ref
 
 ### Game Utilities
 
-- Constants defined in `src/utils/game.ts`
-- Export types: `GameState`, `PlatformType`, `Platform`, `Ant`, `Particle`, `Camera`
-- Export functions: `rand`, `gapRange`, `makePlatform`, `fillPlatforms`, `createWorld`, `meters`, `medalFor`
+- Pure game logic lives in `src/utils/starDefender.ts`: no DOM, no audio, no React
+- Constants: `WIDTH` (460), `HEIGHT` (640), `SHIP_WIDTH` (34), `SHIP_HEIGHT` (30), `SHIP_Y` (566), `ENEMY_COLORS`
+- Types: `GamePhase`, `Ship`, `Enemy`, `Bullet`, `EnemyBullet`, `Particle`, `Star`, `GameState`, `GameInput`, `GameEvent`, `UpdateResult`
+- Functions: `enemySpeed`, `enemyFireGap`, `medalFor`, `createGameState`, `startGame`, `updateGame`
+- `updateGame(state, dt, input, best)` returns `{ state, events }`; events are data the component turns into sound/feedback
+- The component owns the canvas, rAF loop, input, React HUD/overlays, audio, and best-score persistence
 
 ## Project Structure
 
 ```
-f4t-ant-jump/
+f4t-star-defender/
 ├── src/
-│   ├── App.tsx          # Root with Free4Talk integration
-│   ├── main.tsx         # React root
+│   ├── App.tsx             # Root with Free4Talk integration
+│   ├── main.tsx            # React root
 │   ├── components/
-│   │   └── Game.tsx     # Canvas game component
+│   │   └── StarDefender.tsx # Canvas game component
 │   ├── store/
 │   │   ├── free4talkStore.ts # Free4Talk shared state
-│   │   └── gameStore.ts      # Game state
+│   │   └── gameStore.ts      # Game best score/mute state
 │   ├── utils/
-│   │   └── game.ts      # Game constants/types
-│   └── assets/
-│       ├── free4talk.js # Free4Talk API
-│       └── main.js      # Main integration
+│   │   └── starDefender.ts   # Pure game constants/types/update
+│   └── ...
 ├── public/
-│   ├── assets/
-│   │   ├── free4talk.js
-│   │   └── main.js
-│   ├── index.html       # Entry point
-│   └── favicon.svg
+│   ├── free4talk.js       # Free4Talk API library
+│   ├── icon.png           # 48x48 app icon
+│   ├── favicon.svg
+│   └── icons.svg
+├── tests/
+│   ├── free4talkStore.test.mjs
+│   ├── responsive-layout.test.mjs
+│   └── starDefender.test.mjs
 ├── vite.config.ts
 ├── eslint.config.js
 ├── tsconfig*.json
 └── package.json
 ```
+
+There is no `src/assets/` or `public/assets/` directory in the current app; the Free4Talk library is `public/free4talk.js`, loaded by `index.html`.
 
 ## Free4Talk Integration Guidelines
 
@@ -91,6 +97,8 @@ const free4Talk = window.Free4Talk();
 // After setting up event listeners:
 free4Talk.sendReady();
 ```
+
+The library is vendored at `public/free4talk.js` and loaded by `index.html`.
 
 ### Event Handling
 
@@ -106,39 +114,31 @@ Listen for these CustomEvents on `window`:
 
 ### Display Mode Handling
 
-When display mode is `MINIMIZED`, mute all audio:
+When display mode is `MINIMIZED`, mute all audio. When it returns to `NORMAL`, restore the previous mute state rather than blindly toggling:
 
 ```typescript
-window.addEventListener("free4talk:display-mode", (event) => {
-  const displayMode = event.detail.data;
-  if (displayMode === "MINIMIZED") {
-    if (window.toggleMuted) {
-      window.toggleMuted();
-    }
-  } else if (displayMode === "NORMAL") {
-    if (window.toggleMuted) {
-      window.toggleMuted();
-    }
-  }
-});
+const onDisplayMode = (event: Event) => {
+  const displayMode = (event as CustomEvent<{ from: string; data: string }>)
+    .detail.data;
+  useFree4TalkStore.getState().setDisplayMode(displayMode);
+  useGameStore.getState().setMuted(displayMode === "MINIMIZED");
+};
 ```
 
-### API via `window.antFree4Talk`
+`App.tsx` implements this inline. The game's audio is optional and guarded by the `muted` store value.
 
-Functions available from `main.js`:
+### Free4Talk API
 
-| Function                      | Description                          |
-| ----------------------------- | ------------------------------------ |
-| `getMyId()`                   | Returns current participant ID       |
-| `getMyRole()`                 | Returns `'OWNER'` or `'GUEST'`       |
-| `getParticipantList()`        | Returns array of participant objects |
-| `getDisplayMode()`            | Returns `'NORMAL'` or `'MINIMIZED'`  |
-| `sendMessage(to, message)`    | Send message to participant          |
-| `sendTcpMessage(to, message)` | Send TCP-reliable message            |
-| `sendUdpMessage(to, message)` | Send UDP-best-effort message         |
-| `renderName(id, styles)`      | Create participant name iframe       |
-| `renderAvatar(id, styles)`    | Create participant avatar iframe     |
-| `toggleMuted()`               | Toggle game audio mute               |
+`public/free4talk.js` exposes `window.Free4Talk()` with:
+
+| Function            | Description                          |
+| ------------------- | ------------------------------------ |
+| `sendReady()`       | Signal initialization complete        |
+| `sendMessage(to, data, options?)` | Send a message to participants |
+| `sendTcpMessage(to, data)` | Send a TCP-reliable message     |
+| `sendUdpMessage(to, data)` | Send a UDP-best-effort message  |
+
+The app also calls `sendMessage("room", ...)` for in-room messages when needed. Do not modify the library or its protocol.
 
 ## Testing
 
@@ -156,16 +156,31 @@ Functions available from `main.js`:
 - [ ] `free4talk:ready` event received
 - [ ] `free4talk:me` event received with participant ID
 - [ ] `free4talk:participant-list` updated correctly
-- [ ] `free4talk:display-mode` handled (mute/unmute)
-- [ ] Messages sent and received via TCP/UDP
+- [ ] `free4talk:display-mode` handled (audio mutes on MINIMIZED)
+- [ ] Start a game; HUD score, wave, and lives advance
+- [ ] Lose all lives; game-over overlay shows score, medal, best, and NEW RECORD when applicable
+- [ ] PLAY AGAIN resets score, wave, and lives
+- [ ] Reload; start overlay shows the persisted best and mute state
+- [ ] Share score copies the score/wave/URL (or falls back cleanly)
+- [ ] Messages sent and received via TCP/UDP (if used)
 - [ ] Profile iframes render correctly
+
+### Game Logic Tests
+
+`pnpm test` runs the Node test runner over `tests/*.test.mjs`:
+
+- Free4Talk store snapshot and `myBestScore`
+- Responsive layout CSS/component fixture
+- Pure Star Defender logic: wave spawn, auto-fire, enemy kill scoring, ship/enemy and enemy-bullet collisions, lives, game over, record detection, wave clear bonus, pointer steering, medal thresholds, and state immutability
+
+The pure module has no DOM/audio/React dependencies, so these tests run in Node.
 
 ## Publishing
 
 ### Required Files
 
-- `index.html` must exist in public root
-- `icon.png` (48×48px) must exist in public root
+- `index.html` must exist in the project root
+- `icon.png` (48×48px) must exist in `public/`
 
 ### Hosting
 
@@ -180,8 +195,8 @@ Send email to `free4talk.help@gmail.com` with:
 ```
 Subject: Request to Publish an External App on Free4Talk
 
-App Name: Ant Jump
-App Description: A React-based arcade game where an ant climbs platforms.
+App Name: Star Defender
+App Description: A React-based space shooter where you dodge waves of enemies and survive as long as you can.
 GitHub Username: your-username
 GitHub Repository: your-repo
 App Path: /

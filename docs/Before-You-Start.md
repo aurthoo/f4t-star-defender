@@ -1,4 +1,4 @@
-# Before You Start - Ant Jump Free4Talk App
+# Before You Start - Star Defender Free4Talk App
 
 This document explains important limitations, privacy requirements, supported features, and policies before starting development.
 
@@ -7,7 +7,7 @@ This document explains important limitations, privacy requirements, supported fe
 - **Node.js 18+** and **pnpm**/yarn
 - **Free4Talk account** with Developer Mode enabled
 - The app runs inside an iframe within Free4Talk rooms
-- CORS and origin validation must be working
+- The vendored Free4Talk library handles origin validation and messaging
 
 ## Key Concepts
 
@@ -18,20 +18,23 @@ This document explains important limitations, privacy requirements, supported fe
 - Participant IDs are temporary and room-scoped (change per room)
 - Three display modes: `NORMAL`, `MINIMIZED`, and custom
 
-### Supported Features in Ant Jump
+### Star Defender App Features
 
-✅ Send and receive messages between participants
-✅ Display participant names and avatars via iframes
-✅ Handle display mode changes (auto-mute when minimized)
-✅ Owner/guest role management
-✅ TCP and UDP message sending
+- ✅ Initialize Free4Talk and send READY after listeners attach
+- ✅ Receive `ME`, `PARTICIPANT_LIST`, and `DISPLAY_MODE` events
+- ✅ Mute audio on MINIMIZED and restore the pre-minimize preference on NORMAL
+- ✅ Track the local best score in the in-memory Free4Talk store
+- ✅ Play endless waves with auto-fire, kills, wave bonuses, and 3 lives
+- ✅ Receive and log incoming participant messages
 
 ### Unsupported / Limited Features
 
-❌ Permanent user identification (IDs change per room)
-❌ Backend integration (use your own HTTPS backend if needed)
-❌ Monetization (Free4Talk apps must be free and non-commercial)
-❌ Collecting personal information
+- ❌ Permanent user identification (IDs change per room)
+- ❌ Backend integration (use your own HTTPS backend if needed)
+- ❌ Monetization (Free4Talk apps must be free and non-commercial)
+- ❌ Collecting personal information
+- ❌ Rendering participant profile iframes (not used by this app)
+- ❌ Sending gameplay messages (the app logs incoming messages only)
 
 ## Technical Requirements
 
@@ -49,6 +52,9 @@ pnpm build
 
 # Lint code
 pnpm lint
+
+# Run unit tests
+pnpm test
 ```
 
 ### Free4Talk Developer Mode
@@ -63,17 +69,7 @@ This enables the External App development features and allows your app to run in
 
 ### Origin Validation
 
-Your app must validate message origins:
-
-```javascript
-// In main.js handleMessage
-if (event.origin !== PARENT_ORIGIN) return;
-```
-
-Where `PARENT_ORIGIN` is either:
-
-- `http://localhost:6969` (development mode)
-- `https://www.free4talk.com` (production mode)
+The vendored Free4Talk library (`public/free4talk.js`) validates the parent origin and dispatches the five CustomEvents the app listens for. The app itself handles those events in `src/App.tsx`; it does not need a separate origin check.
 
 ### Required Files for Publication
 
@@ -103,3 +99,4 @@ Where `PARENT_ORIGIN` is either:
 3. Run development server: `pnpm dev`
 4. Test with Free4Talk developer mode enabled
 5. Follow the Integration Protocol for message handling
+6. Run `pnpm test` and `pnpm build` before publishing

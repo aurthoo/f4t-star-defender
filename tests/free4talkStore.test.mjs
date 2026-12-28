@@ -13,6 +13,7 @@ beforeEach(() => {
     participantList: [],
     displayMode: null,
     isReady: false,
+    myBestScore: 0,
   });
 });
 
@@ -51,4 +52,10 @@ test("marks Free4Talk ready", () => {
   store.getState().setReady(true);
 
   assert.equal(store.getState().isReady, true);
+});
+
+test("tracks the local best score", () => {
+  store.getState().setMyBestScore(1234);
+
+  assert.equal(store.getState().myBestScore, 1234);
 });

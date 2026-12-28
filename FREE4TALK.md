@@ -1,6 +1,6 @@
-# Free4Talk External App Integration for Ant Jump
+# Free4Talk External App Integration for Star Defender
 
-This document explains the Free4Talk External App integration for the Ant Jump game.
+This document explains the Free4Talk External App integration for the Star Defender game.
 Based on the Free4Talk External App Integration Protocol.
 
 ## Before You Start
@@ -19,13 +19,14 @@ Based on the Free4Talk External App Integration Protocol.
 - Three display modes: `NORMAL`, `MINIMIZED`, and custom
 - Two protocols for messages: `TCP` (reliable) and `UDP` (best-effort)
 
-### Supported Features in Ant Jump
+### Star Defender App Features
 
-- ✅ Send and receive messages between participants
-- ✅ Display participant names and avatars via iframes
-- ✅ Handle display mode changes (auto-mute when minimized)
-- ✅ Owner/guest role management
-- ✅ TCP and UDP message sending
+- ✅ Initialize Free4Talk and send READY after listeners attach
+- ✅ Receive `ME`, `PARTICIPANT_LIST`, and `DISPLAY_MODE` events
+- ✅ Mute audio when DISPLAY_MODE is MINIMIZED and restore the pre-minimize mute preference on NORMAL
+- ✅ Track the local best score and expose it in the in-memory Free4Talk store
+- ✅ Receive and log incoming participant messages
+- ✅ Play endless waves, auto-fire, score kills/wave bonuses, and track 3 lives
 
 ### Unsupported / Limited Features
 
@@ -33,17 +34,23 @@ Based on the Free4Talk External App Integration Protocol.
 - ❌ Backend integration (use your own HTTPS backend if needed)
 - ❌ Monetization (Free4Talk apps must be free and non-commercial)
 - ❌ Collecting personal information
+- ❌ Rendering participant profile iframes (not used by this app)
+- ❌ Sending gameplay messages (the app logs incoming messages only)
 
 ## Integration Protocol
 
 ### 1. Initialize Free4Talk
 
 ```javascript
-// In public/assets/main.js (already implemented)
+// In src/App.tsx
 const free4Talk = window.Free4Talk();
 // After setting up event listeners:
-free4Talk.sendReady();
+setTimeout(() => {
+  free4Talk.sendReady();
+}, 1000);
 ```
+
+The app caches the client in a ref so the Strict Mode replay does not create a second instance. The library is vendored at `public/free4talk.js` and loaded by `index.html`.
 
 ### 2. Receive Initial Information
 
@@ -68,138 +75,102 @@ The following CustomEvents are dispatched on `window`:
 
 ### 4. Send Messages
 
-#### Send a Message
+The library exposes the messaging API directly:
 
 ```javascript
-// Using the antFree4Talk API (included in main.js)
-window.antFree4Talk.sendMessage("participant-id", "Hello!");
-// Or directly:
 free4Talk.sendMessage("participant-id", "Hello!");
+free4Talk.sendTcpMessage("participant-id", "Important data");
+free4Talk.sendUdpMessage("participant-id", "Real-time data");
 ```
 
-#### Send TCP Message
-
-```javascript
-window.antFree4Talk.sendTcpMessage("participant-id", "Important data");
-```
-
-#### Send UDP Message
-
-```javascript
-window.antFree4Talk.sendUdpMessage("participant-id", "Real-time data");
-```
+There is no `window.antFree4Talk` export in this app. Star Defender logs incoming `free4talk:message` events but does not send gameplay messages; add sends only when a feature needs them.
 
 ### 5. Display Participant Profiles
 
-#### Render Name iframe
-
-```javascript
-const iframe = window.antFree4Talk.renderName("participant-id", {
-  fontSize: "14px",
-  color: "#ffffff",
-});
-document.body.appendChild(iframe);
-```
-
-#### Render Avatar iframe
-
-```javascript
-const iframe = window.antFree4Talk.renderAvatar("participant-id", {
-  width: "48px",
-  height: "48px",
-});
-document.body.appendChild(iframe);
-```
+This app does not render participant name or avatar iframes. The participant list is stored in the in-memory `free4talkStore` for diagnostics/logging. Add profile rendering only if a feature requires it.
 
 ### 6. Display Mode Handling
 
-When `DISPLAY_MODE` is `MINIMIZED`, your app **must mute all audio output**:
+When `DISPLAY_MODE` is `MINIMIZED`, the app must mute all audio. On `NORMAL` it restores the mute preference that was active before the minimize, rather than blindly unmuting:
 
 ```javascript
-window.addEventListener("free4talk:display-mode", (event) => {
-  const displayMode = event.detail.data;
+const mutedBeforeMinimizeRef = useRef(false);
+const hasMinimizedRef = useRef(false);
+
+const onDisplayMode = (event: Event) => {
+  const { from, data: displayMode } = event.detail;
+  useFree4TalkStore.getState().setDisplayMode(displayMode);
+
   if (displayMode === "MINIMIZED") {
-    // Mute the game audio
-    if (window.toggleMuted) {
-      window.toggleMuted();
-    }
-  } else if (displayMode === "NORMAL") {
-    // Unmute the game audio
-    if (window.toggleMuted) {
-      window.toggleMuted();
-    }
+    mutedBeforeMinimizeRef.current = useGameStore.getState().muted;
+    hasMinimizedRef.current = true;
+    useGameStore.getState().setMuted(true);
+  } else if (hasMinimizedRef.current) {
+    useGameStore.getState().setMuted(mutedBeforeMinimizeRef.current);
+    hasMinimizedRef.current = false;
   }
-});
+
+  console.info("FROM", from, "display-mode", displayMode);
+};
 ```
 
 ## Project Structure
 
 ```
-f4t-ant-jump/
+f4t-star-defender/
 ├── src/
-│   ├── App.tsx          # Root component rendering Game canvas
-│   ├── main.tsx         # React root rendering
-│   ├── components/Game.tsx  # Main game logic
-│   ├── store/free4talkStore.ts # Free4Talk participant and room state
-│   ├── store/gameStore.ts     # Zustand store (best score, mute state)
-│   ├── utils/game.ts    # Game constants, types, physics
-│   └── assets/          # Internal source files
-│       ├── free4talk.js # Free4Talk API library
-│       └── main.js      # Main integration file
+│   ├── App.tsx                   # Root component with Free4Talk integration
+│   ├── main.tsx                  # React root rendering
+│   ├── components/StarDefender.tsx # Canvas, HUD, overlays, input, audio
+│   ├── store/free4talkStore.ts    # In-memory Free4Talk participant/room state
+│   ├── store/gameStore.ts         # Persisted best score/mute state
+│   ├── utils/starDefender.ts      # Pure game logic/constants/types
+│   └── ...
 ├── public/
-│   ├── assets/
-│   │   ├── free4talk.js # Vite-served Free4Talk library
-│   │   └── main.js      # Vite-served main integration
-│   ├── index.html       # HTML entry point
-│   └── favicon.svg
-└── vite.config.ts       # Vite configuration
+│   ├── free4talk.js              # Vendored Free4Talk API library
+│   ├── icon.png                  # 48x48 app icon
+│   ├── favicon.svg
+│   └── icons.svg
+├── tests/
+│   ├── free4talkStore.test.mjs
+│   ├── responsive-layout.test.mjs
+│   └── starDefender.test.mjs
+└── vite.config.ts
 ```
+
+There is no `src/assets/` or `public/assets/` directory; the Free4Talk library is `public/free4talk.js`.
 
 ## Files Modified for Free4Talk
 
 ### `index.html`
 
-- Added `<script src="/assets/free4talk.js"></script>`
-- Added `<script src="/assets/main.js"></script>`
+- Added `<script src="/free4talk.js"></script>` to load the vendored library
+- Removed the old `/assets/main.js` entry; the React app is mounted through `/src/main.tsx`
 
-### `src/assets/free4talk.js`
+### `src/App.tsx`
 
-Core Free4Talk integration library handling:
+- Creates and caches `window.Free4Talk()` in a ref
+- Registers the five Free4Talk event listeners
+- Sends READY after a 1s delay
+- Syncs the persisted game best into `myBestScore`
+- Handles display mode with mute-on-MINIMIZED and restore-on-NORMAL
 
-- `window.Free4Talk()` initialization
-- Message posting to `window.parent`
-- Event listener for incoming messages
-- Dispatches CustomEvents for app consumption
+### `src/store/free4talkStore.ts`
 
-### `src/assets/main.js`
+- In-memory `me`, `participantList`, `participantScores`, `displayMode`, `isReady`, and `myBestScore`
+- Setters for each field; no persistence and no network calls
 
-Main application integration:
+### `src/store/gameStore.ts`
 
-- `MAIN_STATE` management (`me`, `participantList`, `displayMode`)
-- All Free4Talk event handlers
-- Auto-mute when display mode changes to MINIMIZED
-- Exported `window.antFree4Talk` API
+- Persisted `best` score and `muted` preference under the `stardefender-store` key
 
-### `public/assets/` (copies)
+### `src/utils/starDefender.ts` and `src/components/StarDefender.tsx`
 
-Vite public directory copies for direct serving.
+- Pure game logic and the canvas/React game shell
 
-## window.antFree4Talk API
+### `public/free4talk.js`
 
-Export functions available from `main.js`:
-
-| Function                      | Description                                   |
-| ----------------------------- | --------------------------------------------- |
-| `getMyId()`                   | Returns current participant ID                |
-| `getMyRole()`                 | Returns current role (`'OWNER'` or `'GUEST'`) |
-| `getParticipantList()`        | Returns array of participant objects          |
-| `getDisplayMode()`            | Returns `'NORMAL'` or `'MINIMIZED'`           |
-| `sendMessage(to, message)`    | Send a message to a participant               |
-| `sendTcpMessage(to, message)` | Send TCP-reliable message                     |
-| `sendUdpMessage(to, message)` | Send UDP-best-effort message                  |
-| `renderName(id, styles)`      | Create participant name iframe                |
-| `renderAvatar(id, styles)`    | Create participant avatar iframe              |
-| `toggleMuted()`               | Toggle game audio mute                        |
+- Vendored Free4Talk library (not modified)
 
 ## Testing Locally
 
@@ -211,15 +182,13 @@ Export functions available from `main.js`:
    https://www.free4talk.com/room/abcde?app-store-dev=true
    ```
 
-2. Open App Store and Add New App
-
-3. Load your app at `http://localhost:5173/`
-
-4. The app should:
-   - Initialize and send `READY` to Free4Talk
-   - Receive `ME`, `PARTICIPANT_LIST`, `DISPLAY_MODE`
-   - Handle display mode changes
-   - Allow message sending/receiving
+2. Load your app at `http://localhost:5173/`
+3. Verify:
+   - The app initializes and sends READY
+   - Receives `ME`, `PARTICIPANT_LIST`, and `DISPLAY_MODE`
+   - Audio mutes on MINIMIZED and restores the prior preference on NORMAL
+   - A game starts, scores, and ends correctly
+   - PLAY AGAIN resets the run and reload preserves the best/mute state
 
 ### Local Development
 
@@ -232,6 +201,9 @@ pnpm build
 
 # Lint
 pnpm lint
+
+# Unit tests
+pnpm test
 ```
 
 ## Publishing Requirements
@@ -255,8 +227,8 @@ Send email to: `free4talk.help@gmail.com`
 ```
 Subject: Request to Publish an External App on Free4Talk
 
-App Name: Ant Jump
-App Description: A React-based arcade game where an ant climbs platforms.
+App Name: Star Defender
+App Description: A React-based space shooter where you dodge waves of enemies and survive as long as you can.
 GitHub Username: your-username
 GitHub Repository: your-repo
 App Path: /
@@ -279,29 +251,34 @@ Contact Email: developer@example.com
 - Do not remove `index.html` or `icon.png`
 - Contact Free4Talk if changing repository or app path
 
-```
-
 ## Development Checklist
 
 ### Before Testing
+
 - [ ] Free4Talk Developer Mode enabled
 - [ ] App loaded in a Free4Talk room
 - [ ] `window.parent` available (running in iframe)
-- [ ] CORS/origin validation working
+- [ ] Origin validation working
 
 ### During Testing
+
 - [ ] `free4talk:ready` event received
 - [ ] `free4talk:me` event received with participant ID
 - [ ] `free4talk:participant-list` updated correctly
-- [ ] `free4talk:display-mode` handled (mute/unmute)
-- [ ] Messages sent and received via TCP/UDP
-- [ ] Profile iframes render correctly
+- [ ] `free4talk:display-mode` handled (mute on MINIMIZED, restore on NORMAL)
+- [ ] Start a game; HUD score/wave/lives advance
+- [ ] Lose all lives; overlay shows score, medal, best, and NEW RECORD when applicable
+- [ ] PLAY AGAIN resets score/wave/lives
+- [ ] Reload shows the persisted best and mute state
+- [ ] Share score copies the score/wave/URL (or falls back cleanly)
+- [ ] Messages sent and received via TCP/UDP (if used)
+- [ ] Profile iframes render correctly (if used)
 
 ### Before Publishing
+
 - [ ] All required files present (`index.html`, `icon.png`)
 - [ ] GitHub Pages configured
 - [ ] No advertisements or monetization
 - [ ] Privacy policy reviewed
 - [ ] Integration Protocol followed
 - [ ] Email sent to Free4Talk team
-```

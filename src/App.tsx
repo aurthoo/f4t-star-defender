@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import "./App.css";
-import Game from "./components/Game";
+import StarDefender from "./components/StarDefender";
 import {
   useFree4TalkStore,
   type Free4TalkDisplayMode,
@@ -12,11 +12,13 @@ type Free4TalkEvent<T> = CustomEvent<{ from: string; data: T }>;
 
 function App() {
   const free4TalkRef = useRef<ReturnType<typeof window.Free4Talk> | null>(null);
+  const mutedBeforeMinimizeRef = useRef(false);
+  const hasMinimizedRef = useRef(false);
   const { best: gameBest } = useGameStore((s) => s);
 
   useEffect(() => {
     // Sync game best score to Free4Talk store
-    useFree4TalkStore.getState().setMyBestHeight(gameBest);
+    useFree4TalkStore.getState().setMyBestScore(gameBest);
   }, [gameBest]);
 
   useEffect(() => {
@@ -55,6 +57,14 @@ function App() {
         event as Free4TalkEvent<Free4TalkDisplayMode>
       ).detail;
       useFree4TalkStore.getState().setDisplayMode(displayMode);
+      if (displayMode === "MINIMIZED") {
+        mutedBeforeMinimizeRef.current = useGameStore.getState().muted;
+        hasMinimizedRef.current = true;
+        useGameStore.getState().setMuted(true);
+      } else if (hasMinimizedRef.current) {
+        useGameStore.getState().setMuted(mutedBeforeMinimizeRef.current);
+        hasMinimizedRef.current = false;
+      }
       console.info("FROM", from, "display-mode", displayMode);
     };
 
@@ -89,7 +99,7 @@ function App() {
   return (
     <>
       <main>
-        <Game />
+        <StarDefender />
       </main>
       <div className="footer">Made by Aurtho · v1.0.0</div>
     </>
