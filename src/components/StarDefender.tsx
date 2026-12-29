@@ -6,62 +6,98 @@ import {
   SHIP_HEIGHT,
   SHIP_WIDTH,
   WIDTH,
-  createGameState,
   medalFor,
-  startGame,
-  updateGame,
-  type GameEvent,
   type GameInput,
-  type GameState,
+  type Phase,
+  type Seat,
+  type Ship,
+  type WorldState,
 } from "../utils/starDefender";
+import type { MultiplayerRoom } from "../multiplayer/useMultiplayerRoom";
 
-type Overlay = "ready" | "over";
+type Props = { room: MultiplayerRoom };
 
-interface Hud {
-  score: number;
-  wave: number;
-  lives: number;
-}
+const SEAT_ACCENT: Record<Seat, string> = {
+  "1": "#4db6ac",
+  "2": "#ff9f1c",
+};
 
-export default function StarDefender() {
-  const [initialWorld] = useState(createGameState);
-  const worldRef = useRef<GameState>(initialWorld);
+const BULLET_COLOR: Record<Seat, string> = {
+  "1": "#ffd76e",
+  "2": "#ff9f1c",
+};
+
+export default function StarDefender({ room }: Props) {
+  const worldRef = useRef<WorldState | null>(null);
+  const roomRef = useRef(room);
+  const [roundStartBest, setRoundStartBest] = useState(0);
+  useEffect(() => {
+    roomRef.current = room;
+  }, [room]);
   const inputRef = useRef<GameInput>({
     left: false,
     right: false,
     pointerX: null,
   });
+  const lastSentRef = useRef(0);
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const audioRef = useRef<AudioContext | null>(null);
+  const mutedRef = useRef(false);
+  const prevPhaseRef = useRef<Phase | null>(null);
+  const prevStatsRef = useRef({
+    wave: 0,
+    phase: null as Phase | null,
+    livesOne: 3,
+    livesTwo: 3,
+  });
 
   const best = useGameStore((s) => s.best);
   const muted = useGameStore((s) => s.muted);
   const setBest = useGameStore((s) => s.setBest);
+  const setMuted = useGameStore((s) => s.setMuted);
   const toggleMuted = useGameStore((s) => s.toggleMuted);
-
-  const [hud, setHud] = useState<Hud>(() => ({
-    score: initialWorld.score,
-    wave: initialWorld.wave,
-    lives: initialWorld.lives,
-  }));
-  const [overlay, setOverlay] = useState<Overlay | null>("ready");
-  const [finalScore, setFinalScore] = useState(0);
-  const [isRecord, setIsRecord] = useState(false);
-  const [medal, setMedal] = useState("🛸");
-  const [shareLabel, setShareLabel] = useState("SHARE SCORE");
-
-  const bestRef = useRef(best);
-  const mutedRef = useRef(muted);
-  const phaseRef = useRef<GameState["phase"]>(initialWorld.phase);
-
-  useEffect(() => {
-    bestRef.current = best;
-  }, [best]);
 
   useEffect(() => {
     mutedRef.current = muted;
   }, [muted]);
+
+  useEffect(() => {
+    if (room.snapshot) worldRef.current = room.snapshot;
+  }, [room.snapshot]);
+
+  useEffect(() => {
+    const phase = room.snapshot?.phase ?? null;
+    if (phase === "playing" && prevPhaseRef.current !== "playing") {
+      setRoundStartBest(best);
+    }
+    prevPhaseRef.current = phase;
+  }, [room.snapshot?.phase, best]);
+
+  const mutedBeforeMinimizeRef = useRef(false);
+  const hasMinimizedRef = useRef(false);
+
+  useEffect(() => {
+    if (room.displayMode === "MINIMIZED") {
+      if (!hasMinimizedRef.current) {
+        mutedBeforeMinimizeRef.current = muted;
+        hasMinimizedRef.current = true;
+        setMuted(true);
+      }
+      return;
+    }
+    if (hasMinimizedRef.current) {
+      setMuted(mutedBeforeMinimizeRef.current);
+      hasMinimizedRef.current = false;
+    }
+  }, [room.displayMode, muted, setMuted]);
+
+  useEffect(() => {
+    const local = room.localSeat
+      ? room.snapshot?.players[room.localSeat] ?? null
+      : null;
+    if (local && local.score > best) setBest(local.score);
+  }, [room.snapshot, best, setBest, room.localSeat]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -117,11 +153,6 @@ export default function StarDefender() {
     };
 
     const sfx = {
-      shoot: () => beep(920, 0.03, "square", 0.035),
-      kill: () => {
-        beep(300, 0.1, "sawtooth", 0.08);
-        setTimeout(() => beep(180, 0.12, "sawtooth", 0.06), 60);
-      },
       hit: () => beep(150, 0.3, "sawtooth", 0.14),
       wave: () => {
         [523, 698, 880].forEach((freq, index) =>
@@ -134,38 +165,11 @@ export default function StarDefender() {
       },
     };
 
-    const playEvents = (events: GameEvent[]) => {
-      for (const event of events) {
-        if (event.type === "shoot") sfx.shoot();
-        else if (event.type === "kill") sfx.kill();
-        else if (event.type === "hit") sfx.hit();
-        else if (event.type === "wave") sfx.wave();
-        else if (event.type === "over") sfx.over();
-      }
-    };
-
-    const syncHud = (next: GameState) => {
-      setHud((previous) => {
-        if (
-          previous.score === next.score &&
-          previous.wave === next.wave &&
-          previous.lives === next.lives
-        ) {
-          return previous;
-        }
-        return {
-          score: next.score,
-          wave: next.wave,
-          lives: Math.max(0, next.lives),
-        };
-      });
-    };
-
-    const drawShip = (ship: { x: number; y: number }) => {
+    const drawShip = (ship: Ship, accent: string, time: number) => {
       ctx.save();
       ctx.translate(ship.x, ship.y);
 
-      const flame = 6 + Math.sin(performance.now() / 60) * 3;
+      const flame = 6 + Math.sin(time / 60) * 3;
       const flameGradient = ctx.createLinearGradient(
         0,
         SHIP_HEIGHT / 2,
@@ -192,25 +196,43 @@ export default function StarDefender() {
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = "#4db6ac";
+      ctx.fillStyle = accent;
       ctx.beginPath();
       ctx.ellipse(0, -2, 5, 8, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = "#ff9f1c";
+      ctx.fillStyle = accent;
       ctx.fillRect(-SHIP_WIDTH / 2 + 2, SHIP_HEIGHT / 4, 6, 4);
       ctx.fillRect(SHIP_WIDTH / 2 - 8, SHIP_HEIGHT / 4, 6, 4);
 
       ctx.restore();
     };
 
-    const draw = () => {
-      const s = worldRef.current;
+    const draw = (world: WorldState | null, time: number) => {
       ctx.save();
-      if (s.shake > 0) {
+
+      if (!world) {
+        const bg = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+        bg.addColorStop(0, "#070d1a");
+        bg.addColorStop(1, "#111f36");
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, WIDTH, HEIGHT);
+        for (let i = 0; i < 60; i += 1) {
+          const x = (i * 137.5) % WIDTH;
+          const y = (i * 89.3) % HEIGHT;
+          ctx.fillStyle = "rgba(255,255,255,0.25)";
+          ctx.beginPath();
+          ctx.arc(x, y, 1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+        return;
+      }
+
+      if (world.shake > 0) {
         ctx.translate(
-          (Math.random() - 0.5) * s.shake,
-          (Math.random() - 0.5) * s.shake,
+          (Math.random() - 0.5) * world.shake,
+          (Math.random() - 0.5) * world.shake,
         );
       }
 
@@ -220,14 +242,14 @@ export default function StarDefender() {
       ctx.fillStyle = bg;
       ctx.fillRect(-20, -20, WIDTH + 40, HEIGHT + 40);
 
-      for (const star of s.stars) {
+      for (const star of world.stars) {
         ctx.fillStyle = `rgba(255,255,255,${0.25 + star.r * 0.4})`;
         ctx.beginPath();
         ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      for (const enemy of s.enemies) {
+      for (const enemy of world.enemies) {
         if (!enemy.alive) continue;
         const color = ENEMY_COLORS[enemy.row % ENEMY_COLORS.length];
         ctx.save();
@@ -262,17 +284,18 @@ export default function StarDefender() {
         ctx.restore();
       }
 
-      ctx.fillStyle = "#ffd76e";
-      for (const bullet of s.bullets) {
+      for (const bullet of world.bullets) {
+        const color = BULLET_COLOR[bullet.owner];
         ctx.save();
-        ctx.shadowColor = "#ffd76e";
+        ctx.shadowColor = color;
         ctx.shadowBlur = 8;
+        ctx.fillStyle = color;
         ctx.fillRect(bullet.x - 1.5, bullet.y - 9, 3, 12);
         ctx.restore();
       }
 
       ctx.fillStyle = "#ff6b6b";
-      for (const bullet of s.enemyBullets) {
+      for (const bullet of world.enemyBullets) {
         ctx.save();
         ctx.shadowColor = "#ff6b6b";
         ctx.shadowBlur = 8;
@@ -282,69 +305,47 @@ export default function StarDefender() {
         ctx.restore();
       }
 
-      if (s.phase === "playing" || s.phase === "ready") {
-        drawShip(s.ship);
-      }
+      const one = world.players["1"];
+      const two = world.players["2"];
+      if (one && !one.eliminated) drawShip(one.ship, SEAT_ACCENT["1"], time);
+      if (two && !two.eliminated) drawShip(two.ship, SEAT_ACCENT["2"], time);
 
-      for (const particle of s.particles) {
+      for (const particle of world.particles) {
         ctx.globalAlpha = Math.max(0, particle.life);
         ctx.fillStyle = particle.color;
         ctx.fillRect(particle.x, particle.y, particle.size, particle.size);
         ctx.globalAlpha = 1;
       }
 
-      if (s.flash > 0) {
-        ctx.fillStyle = `rgba(229,72,77,${s.flash * 0.28})`;
+      if (world.flash > 0) {
+        ctx.fillStyle = `rgba(229,72,77,${world.flash * 0.28})`;
         ctx.fillRect(-20, -20, WIDTH + 40, HEIGHT + 40);
       }
 
-      if (s.waveT > 0) {
-        ctx.globalAlpha = Math.min(1, s.waveT / 40);
+      if (world.waveT > 0) {
+        ctx.globalAlpha = Math.min(1, world.waveT / 40);
         ctx.fillStyle = "#fff";
         ctx.font = '800 30px -apple-system, "Segoe UI", sans-serif';
         ctx.textAlign = "center";
-        ctx.fillText(`WAVE ${s.wave}`, WIDTH / 2, HEIGHT / 2);
+        ctx.fillText(`WAVE ${world.wave}`, WIDTH / 2, HEIGHT / 2);
         ctx.globalAlpha = 1;
       }
 
       ctx.restore();
     };
 
-    const onVisibility = () => {
-      last = performance.now();
+    const isLocalPlaying = () => {
+      const current = roomRef.current;
+      return Boolean(
+        current.snapshot?.phase === "playing" && current.localSeat,
+      );
     };
 
-    let raf = 0;
-    let last = performance.now();
-
-    const loop = (time: number) => {
-      raf = requestAnimationFrame(loop);
-      const dt = Math.min((time - last) / 16.666, 2.5);
-      last = time;
-
-      const result = updateGame(
-        worldRef.current,
-        dt,
-        inputRef.current,
-        bestRef.current,
-      );
-      worldRef.current = result.state;
-      playEvents(result.events);
-      syncHud(result.state);
-      draw();
-
-      if (result.state.phase !== phaseRef.current) {
-        phaseRef.current = result.state.phase;
-        if (result.state.phase === "playing") {
-          setOverlay(null);
-        } else if (result.state.phase === "over") {
-          setFinalScore(result.state.score);
-          setIsRecord(result.state.isRecord);
-          setMedal(medalFor(result.state.score));
-          setOverlay("over");
-          if (result.state.isRecord) setBest(result.state.score);
-        }
-      }
+    const sendInput = () => {
+      const current = roomRef.current;
+      if (!isLocalPlaying()) return;
+      current.sendAction({ type: "INPUT", input: inputRef.current });
+      lastSentRef.current = performance.now();
     };
 
     const pointerTo = (event: PointerEvent) => {
@@ -353,60 +354,87 @@ export default function StarDefender() {
         ((event.clientX - rect.left) / rect.width) * WIDTH;
     };
 
+    const isOverlayTarget = (target: EventTarget | null) =>
+      target instanceof HTMLElement &&
+      Boolean(target.closest("button, .overlay"));
+
     const onPointerMove = (event: PointerEvent) => {
-      if (worldRef.current.phase !== "playing") return;
+      if (!isLocalPlaying()) return;
       pointerTo(event);
     };
 
     const onPointerDown = (event: PointerEvent) => {
-      if (
-        event.target instanceof HTMLElement &&
-        event.target.closest("button")
-      ) {
-        return;
-      }
-      if (
-        worldRef.current.phase === "ready" ||
-        worldRef.current.phase === "over"
-      ) {
-        worldRef.current = startGame(worldRef.current);
-        inputRef.current = { left: false, right: false, pointerX: null };
-        return;
-      }
+      if (isOverlayTarget(event.target)) return;
+      if (!isLocalPlaying()) return;
       pointerTo(event);
+      sendInput();
     };
 
     const onPointerUp = (event: PointerEvent) => {
-      if (event.pointerType === "touch") {
-        inputRef.current.pointerX = null;
-      }
+      if (event.pointerType !== "touch") return;
+      inputRef.current.pointerX = null;
+      if (isLocalPlaying()) sendInput();
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.code === "ArrowLeft" || event.code === "KeyA") {
         inputRef.current.left = true;
         event.preventDefault();
+        sendInput();
       } else if (event.code === "ArrowRight" || event.code === "KeyD") {
         inputRef.current.right = true;
         event.preventDefault();
-      } else if (event.code === "Space") {
-        event.preventDefault();
-        if (
-          worldRef.current.phase === "ready" ||
-          worldRef.current.phase === "over"
-        ) {
-          worldRef.current = startGame(worldRef.current);
-          inputRef.current = { left: false, right: false, pointerX: null };
-        }
+        sendInput();
       }
     };
 
     const onKeyUp = (event: KeyboardEvent) => {
       if (event.code === "ArrowLeft" || event.code === "KeyA") {
         inputRef.current.left = false;
+        sendInput();
       }
       if (event.code === "ArrowRight" || event.code === "KeyD") {
         inputRef.current.right = false;
+        sendInput();
+      }
+    };
+
+    let raf = 0;
+
+    const loop = (time: number) => {
+      raf = requestAnimationFrame(loop);
+
+      const world = worldRef.current;
+      if (world) {
+        if (world.wave > prevStatsRef.current.wave) sfx.wave();
+        if (world.phase === "over" && prevStatsRef.current.phase !== "over") {
+          sfx.over();
+        }
+        if (
+          (world.players["1"]?.lives ?? 3) < prevStatsRef.current.livesOne ||
+          (world.players["2"]?.lives ?? 3) < prevStatsRef.current.livesTwo
+        ) {
+          sfx.hit();
+        }
+      }
+      prevStatsRef.current = {
+        wave: world?.wave ?? 0,
+        phase: world?.phase ?? null,
+        livesOne: world?.players["1"]?.lives ?? 3,
+        livesTwo: world?.players["2"]?.lives ?? 3,
+      };
+
+      draw(world, time);
+
+      if (isLocalPlaying()) {
+        const now = performance.now();
+        if (now - lastSentRef.current >= 33) {
+          roomRef.current.sendAction({
+            type: "INPUT",
+            input: inputRef.current,
+          });
+          lastSentRef.current = now;
+        }
       }
     };
 
@@ -416,7 +444,6 @@ export default function StarDefender() {
     wrap.addEventListener("pointercancel", onPointerUp);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
-    document.addEventListener("visibilitychange", onVisibility);
 
     raf = requestAnimationFrame(loop);
 
@@ -429,66 +456,76 @@ export default function StarDefender() {
       wrap.removeEventListener("pointercancel", onPointerUp);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
-      document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [setBest]);
+  }, []);
 
-  const begin = () => {
-    worldRef.current = startGame(worldRef.current);
-    inputRef.current = { left: false, right: false, pointerX: null };
-  };
+  const snapshot = room.snapshot;
+  const phase = snapshot?.phase ?? null;
+  const one = snapshot?.players["1"] ?? null;
+  const two = snapshot?.players["2"] ?? null;
+  const local = room.localSeat
+    ? snapshot?.players[room.localSeat] ?? null
+    : null;
 
-  const fallbackCopy = (text: string, done: () => void) => {
-    const textarea = document.createElement("textarea");
-    textarea.value = text;
-    textarea.setAttribute("readonly", "");
-    textarea.style.position = "fixed";
-    textarea.style.opacity = "0";
-    document.body.appendChild(textarea);
-    textarea.select();
-    try {
-      document.execCommand("copy");
-      done();
-    } catch {
-      // Clipboard unavailable; leave the label unchanged.
-    }
-    document.body.removeChild(textarea);
-  };
-
-  const shareScore = async () => {
-    const text = `Star Defender — ${finalScore} points (wave ${hud.wave})\n${window.location.href}`;
-    const done = () => {
-      setShareLabel("Copied!");
-      window.setTimeout(() => setShareLabel("SHARE SCORE"), 1500);
+  const rosterRows = room.roster.map((participant) => {
+    const player =
+      snapshot?.players["1"]?.id === participant.id
+        ? snapshot.players["1"]
+        : snapshot?.players["2"]?.id === participant.id
+          ? snapshot.players["2"]
+          : null;
+    return {
+      participant,
+      player,
+      seat: player?.seat ?? null,
     };
+  });
 
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        fallbackCopy(text, done);
-      }
-    } catch {
-      fallbackCopy(text, done);
-    }
-  };
+  const bothReady = Boolean(one?.ready && two?.ready);
+  const openSeat = Boolean(
+    snapshot && (!snapshot.players["1"] || !snapshot.players["2"]),
+  );
+  const canJoin = !room.isOwner && !local && openSeat;
+  const missingSeated = [one, two]
+    .filter((player): player is NonNullable<typeof one> => Boolean(player))
+    .filter((player) => !room.roster.some((p) => p.id === player.id));
+  const isRecord =
+    phase === "over" && local !== null && local.score > roundStartBest;
+
+  const overlay = (() => {
+    if (room.status === "error") return "error";
+    if (room.status === "host-lost") return "host-lost";
+    if (room.status === "connecting") return "connecting";
+    if (phase === "lobby") return "lobby";
+    if (phase === "paused") return "paused";
+    if (phase === "over") return "over";
+    return null;
+  })();
 
   return (
     <div className="wrap" id="wrap" ref={wrapRef}>
       <canvas ref={canvasRef} width={WIDTH} height={HEIGHT} />
 
       <div className="hud">
-        <div className="hud-item">
-          <small>SCORE</small>
-          {hud.score}
+        <div className={`hud-item${one ? "" : " empty"}`}>
+          <small>
+            P1{room.localSeat === "1" ? " · YOU" : ""}
+          </small>
+          {one ? `${one.score} · ${"❤".repeat(Math.max(0, one.lives))}` : "—"}
         </div>
-        <div className="hud-item">
-          <small>WAVE</small>
-          {hud.wave}
+        <div className="hud-center">
+          <small>
+            {room.localSeat === null && phase !== "lobby"
+              ? "SPECTATOR"
+              : phase?.toUpperCase() ?? "CONNECTING"}
+          </small>
+          WAVE {snapshot?.wave ?? 0}
         </div>
-        <div className="hud-item">
-          <small>LIVES</small>
-          {"❤".repeat(Math.max(0, hud.lives))}
+        <div className={`hud-item${two ? "" : " empty"}`}>
+          <small>
+            P2{room.localSeat === "2" ? " · YOU" : ""}
+          </small>
+          {two ? `${two.score} · ${"❤".repeat(Math.max(0, two.lives))}` : "—"}
         </div>
       </div>
 
@@ -501,44 +538,210 @@ export default function StarDefender() {
         {muted ? "🔇" : "🔊"}
       </button>
 
-      <div className={overlay === "ready" ? "overlay" : "overlay hidden"}>
-        <div className="icon-big">🚀</div>
-        <div className="title">
-          <span>STAR DEFENDER</span>
-          <span className="sub">SURVIVE THE WAVES</span>
+      {overlay === "lobby" && (
+        <div className="overlay">
+          <div className="icon-big">🚀</div>
+          <div className="title">
+            <span>STAR DEFENDER</span>
+            <span className="sub">MULTIPLAYER LOBBY</span>
+          </div>
+          <div className="roster">
+            {rosterRows.map((row) => (
+              <div
+                className={`roster-row${row.participant.id === room.localId ? " you" : ""}`}
+                key={row.participant.id}
+              >
+                <span className="roster-seat">
+                  {row.seat ? `P${row.seat}` : "—"}
+                </span>
+                <span className="roster-name">{row.participant.id}</span>
+                <span className="roster-role">
+                  {row.participant.role === "OWNER" ? "HOST" : "PLAYER"}
+                </span>
+                {row.seat && row.player?.ready && (
+                  <span className="ready-dot">READY</span>
+                )}
+                {row.participant.id === room.localId && (
+                  <span className="you-badge">YOU</span>
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="tip">
+            {room.isOwner
+              ? "Start when both players are ready."
+              : local
+                ? `You're P${room.localSeat}. Press READY when you're in.`
+                : canJoin
+                  ? "Join the open seat to play."
+                  : "Spectating — you can watch the match."}
+          </div>
+          <div className="btn-row">
+            {canJoin && (
+              <button
+                className="btn-primary"
+                type="button"
+                onClick={() => room.sendAction({ type: "JOIN" })}
+              >
+                JOIN SEAT
+              </button>
+            )}
+            {local && (
+              <button
+                className={local.ready ? "btn-ghost" : "btn-primary"}
+                type="button"
+                onClick={() =>
+                  room.sendAction({
+                    type: local.ready ? "UNREADY" : "READY",
+                  })
+                }
+              >
+                {local.ready ? "UNREADY" : "READY"}
+              </button>
+            )}
+            {room.isOwner && (
+              <button
+                className="btn-primary"
+                type="button"
+                disabled={!bothReady}
+                onClick={() => room.sendAction({ type: "START" })}
+              >
+                START GAME
+              </button>
+            )}
+          </div>
+          {room.isOwner && !bothReady && (
+            <div className="best">Waiting for both players to be ready.</div>
+          )}
         </div>
-        <div className="tip">
-          Move with <b>mouse</b> / <b>touch</b> / <b>← →</b>
-          <br />
-          Your ship <b>fires automatically</b> — just dodge and aim by moving
-        </div>
-        <div className="best">
-          {best > 0 ? `Best: ${best}` : "First time!"}
-        </div>
-        <div className="btn-row">
-          <button className="btn-primary" type="button" onClick={begin}>
-            START
-          </button>
-        </div>
-      </div>
+      )}
 
-      <div className={overlay === "over" ? "overlay" : "overlay hidden"}>
-        <div className="medal">{medal}</div>
-        <div className="score-final">
-          {finalScore}
-          <small>FINAL SCORE</small>
+      {overlay === "paused" && (
+        <div className="overlay">
+          <div className="icon-big">⏸</div>
+          <div className="title">
+            <span>PAUSED</span>
+            <span className="sub">
+              {missingSeated.length > 0
+                ? "Waiting for a player to return"
+                : "The host paused the game"}
+            </span>
+          </div>
+          <div className="btn-row">
+            {room.isOwner ? (
+              <>
+                <button
+                  className="btn-primary"
+                  type="button"
+                  onClick={() => room.sendAction({ type: "RESUME" })}
+                >
+                  RESUME
+                </button>
+                <button
+                  className="btn-ghost"
+                  type="button"
+                  onClick={() => room.sendAction({ type: "BACK_TO_LOBBY" })}
+                >
+                  END ROUND
+                </button>
+              </>
+            ) : (
+              <div className="tip">Waiting for the host...</div>
+            )}
+          </div>
         </div>
-        {isRecord && <div className="new-record">🏆 NEW RECORD!</div>}
-        <div className="best">Best: {best}</div>
-        <div className="btn-row">
-          <button className="btn-primary" type="button" onClick={begin}>
-            PLAY AGAIN
-          </button>
-          <button className="btn-ghost" type="button" onClick={shareScore}>
-            {shareLabel}
-          </button>
+      )}
+
+      {overlay === "over" && (
+        <div className="overlay">
+          <div className="medal">
+            {local ? medalFor(local.score) : "🏆"}
+          </div>
+          <div className="title">
+            <span>ROUND OVER</span>
+            <span className="sub">
+              {snapshot?.winner === "draw"
+                ? "DRAW"
+                : snapshot?.winner
+                  ? `P${snapshot.winner} WINS`
+                  : "ROUND OVER"}
+            </span>
+          </div>
+          <div className="final-grid">
+            <div className="final-player">
+              <small>P1</small>
+              <b>{one?.score ?? 0}</b>
+              <span>{medalFor(one?.score ?? 0)}</span>
+            </div>
+            <div className="final-player">
+              <small>P2</small>
+              <b>{two?.score ?? 0}</b>
+              <span>{medalFor(two?.score ?? 0)}</span>
+            </div>
+          </div>
+          {isRecord && <div className="new-record">NEW RECORD</div>}
+          <div className="best">Best: {best}</div>
+          <div className="btn-row">
+            {room.isOwner ? (
+              <>
+                <button
+                  className="btn-primary"
+                  type="button"
+                  onClick={() => room.sendAction({ type: "REMATCH" })}
+                >
+                  REMATCH
+                </button>
+                <button
+                  className="btn-ghost"
+                  type="button"
+                  onClick={() => room.sendAction({ type: "BACK_TO_LOBBY" })}
+                >
+                  BACK TO LOBBY
+                </button>
+              </>
+            ) : (
+              <div className="tip">
+                Waiting for the host to start a new round.
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
+
+      {overlay === "connecting" && (
+        <div className="overlay">
+          <div className="icon-big">🛰</div>
+          <div className="title">
+            <span>CONNECTING</span>
+            <span className="sub">JOINING THE ROOM</span>
+          </div>
+          <div className="tip">Waiting for the room and the host.</div>
+        </div>
+      )}
+
+      {overlay === "host-lost" && (
+        <div className="overlay">
+          <div className="icon-big">📡</div>
+          <div className="title">
+            <span>HOST DISCONNECTED</span>
+            <span className="sub">ROUND ENDED</span>
+          </div>
+          <div className="tip">
+            The host left the room. Ask them to return or start a new session.
+          </div>
+        </div>
+      )}
+
+      {overlay === "error" && (
+        <div className="overlay">
+          <div className="icon-big">⚠</div>
+          <div className="title">
+            <span>NOT AVAILABLE</span>
+            <span className="sub">MULTIPLAYER NEEDS A ROOM</span>
+          </div>
+          <div className="tip">{room.error ?? "Something went wrong."}</div>
+        </div>
+      )}
     </div>
   );
 }

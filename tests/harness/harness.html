@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Star Defender multiplayer harness</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        background: #10202c;
+        color: #e8eef5;
+        margin: 16px;
+      }
+      h1 {
+        font-size: 18px;
+      }
+      #log {
+        background: #08111a;
+        border: 1px solid #24405a;
+        border-radius: 8px;
+        padding: 10px;
+        height: 180px;
+        overflow: auto;
+        white-space: pre-wrap;
+        font-size: 12px;
+        margin: 12px 0;
+      }
+      .frames {
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+      }
+      iframe {
+        width: 460px;
+        height: 720px;
+        border: 2px solid #2d4a5e;
+        border-radius: 12px;
+        background: #070d1a;
+      }
+      .frame-label {
+        font-size: 12px;
+        color: #9fc3d8;
+        margin-bottom: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Star Defender — three-client mock parent</h1>
+    <div id="log"></div>
+    <div class="frames">
+      <div>
+        <div class="frame-label">OWNER (p1)</div>
+        <iframe id="owner-frame" src="http://localhost:3456/"></iframe>
+      </div>
+      <div>
+        <div class="frame-label">GUEST (p2)</div>
+        <iframe id="guest-frame" src="http://localhost:3456/"></iframe>
+      </div>
+      <div>
+        <div class="frame-label">SPECTATOR (p3)</div>
+        <iframe id="spectator-frame" src="http://localhost:3456/"></iframe>
+      </div>
+    </div>
+
+    <script>
+      const PARTICIPANTS = {
+        owner: { id: "p1", role: "OWNER" },
+        guest: { id: "p2", role: "GUEST" },
+        spectator: { id: "p3", role: "GUEST" },
+      };
+
+      const frames = {
+        owner: document.getElementById("owner-frame"),
+        guest: document.getElementById("guest-frame"),
+        spectator: document.getElementById("spectator-frame"),
+      };
+
+      const logEl = document.getElementById("log");
+      const log = (message) => {
+        const line = `${new Date().toISOString().slice(17, 23)} ${message}`;
+        logEl.textContent = `${logEl.textContent}${line}\n`;
+        console.log(line);
+      };
+
+      const frameForId = (id) =>
+        Object.entries(PARTICIPANTS).find(([, participant]) => participant.id === id)?.[0];
+
+      const remoteFor = (meFrame) =>
+        Object.entries(PARTICIPANTS)
+          .filter(([frame]) => frame !== meFrame)
+          .map(([, participant]) => ({ id: participant.id, role: participant.role }));
+
+      const post = (frame, message) => {
+        frames[frame].contentWindow.postMessage(message, "http://localhost:3456");
+      };
+
+      const init = (frame) => {
+        const me = PARTICIPANTS[frame];
+        post(frame, { cmd: "ME", from: "harness", data: me });
+        post(frame, {
+          cmd: "PARTICIPANT_LIST",
+          from: "harness",
+          data: remoteFor(frame),
+        });
+        post(frame, { cmd: "DISPLAY_MODE", from: "harness", data: "NORMAL" });
+        post(frame, { cmd: "READY", from: "harness", data: null });
+        log(`initialized ${frame} as ${me.id} (${me.role})`);
+      };
+
+      window.addEventListener("load", () => {
+        for (const frame of Object.keys(frames)) {
+          frames[frame].addEventListener("load", () => setTimeout(() => init(frame), 300));
+        }
+      });
+
+      window.addEventListener("message", (event) => {
+        if (event.origin !== "http://localhost:3456") return;
+        const data = event.data;
+        if (!data || typeof data !== "object") return;
+
+        const senderFrame = Object.entries(frames).find(
+          ([, frame]) => frame.contentWindow === event.source,
+        )?.[0];
+        if (!senderFrame) return;
+
+        const me = PARTICIPANTS[senderFrame].id;
+
+        if (data.cmd === "READY") {
+          log(`${me} sent READY`);
+          // The app may not have mounted its listeners when the initial
+          // handshake arrived; re-send the identity after READY.
+          init(senderFrame);
+          return;
+        }
+
+        if (data.cmd === "MESSAGE") {
+          log(`${me} -> ${data.to} [${data.protocol}] ${JSON.stringify(data.data)?.slice(0, 160)}`);
+          const targets =
+            data.to === "room"
+              ? Object.keys(PARTICIPANTS)
+              : String(data.to).split("|");
+          for (const target of targets) {
+            const frame = frameForId(target);
+            if (frame) {
+              post(frame, {
+                cmd: "MESSAGE",
+                protocol: data.protocol ?? "TCP",
+                from: me,
+                data: data.data,
+              });
+            }
+          }
+        }
+      });
+
+      window.harness = { PARTICIPANTS, frames, log, init, post };
+    </script>
+  </body>
+</html>

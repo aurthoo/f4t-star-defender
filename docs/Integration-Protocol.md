@@ -1,6 +1,6 @@
 # Integration Protocol - Star Defender Free4Talk App
 
-This document explains how External Apps communicate with Free4Talk using postMessage, handle participants, and handle display mode. Star Defender listens to the five CustomEvents on `window` and does not render profile iframes or send gameplay messages.
+This document explains how External Apps communicate with Free4Talk using postMessage, handle participants, and handle display mode. Star Defender listens to the five CustomEvents on `window`, does not render profile iframes, and uses TCP for its owner-authoritative room protocol (bootstrap, snapshots, and actions); the parent app only relays MESSAGE payloads.
 
 ## 1. Initialize Free4Talk
 
@@ -95,7 +95,7 @@ free4Talk.sendTcpMessage("participant-id", "Important data");
 free4Talk.sendUdpMessage("participant-id", "Real-time data");
 ```
 
-Star Defender does not send gameplay messages; incoming `free4talk:message` events are logged.
+Star Defender sends its room protocol over TCP (bootstrap, snapshots, and actions); incoming `free4talk:message` events carry those envelopes, and the app replies with TCP. UDP is unused for authoritative data.
 
 ## 5. Display Participant Profiles
 
@@ -262,3 +262,76 @@ free4Talk.sendMessage("participant-id", "Hello!", { protocol: "UDP" });
 - Participant IDs are temporary - subscribe to `free4talk:participant-list` for updates
 - Keep UI responsive during message handling
 - Do not rely on `window.antFree4Talk`; it is not exported by this app
+
+## 11. Star Defender Room Protocol (TCP)
+
+Star Defender's multiplayer is owner-authoritative and uses only TCP messages through the vendored client. The parent app relays `free4talk:message` payloads; it does not interpret them.
+
+### Bootstrap
+
+Guest -> owner (TCP):
+```js
+{
+  kind: "STAR_DEFENDER_ROOM_BOOTSTRAP_V1",
+  type: "REQUEST",
+  requestId: "<uuid>",
+  ownerId: "<owner participant id>",
+  guestId: "<guest participant id>"
+}
+```
+Owner -> guest (TCP):
+```js
+{
+  kind: "STAR_DEFENDER_ROOM_BOOTSTRAP_V1",
+  type: "RESPONSE",
+  requestId: "<same request id>",
+  ownerId: "<owner participant id>",
+  guestId: "<guest participant id>",
+  sessionId: "star-defender:<ownerId>:<uuid>"
+}
+```
+The guest requests a snapshot after the response; mismatched request/owner/guest ids are ignored.
+
+### Envelopes
+
+After bootstrap, messages are envelopes:
+```js
+{
+  protocolVersion: 1,
+  sessionId: "star-defender:<ownerId>:<uuid>",
+  messageId: "<senderId>:<sequence>",
+  sequence: <per-sender monotonic int>,
+  senderId: "<participantId>",
+  type: "SESSION_SNAPSHOT" | "SESSION_ACTION" | "SESSION_SNAPSHOT_REQUEST",
+  payload: <see below>,
+  sentAt: <epoch ms>,
+  revision: <number>,        // snapshots only
+  ownerId: "<owner id>"      // snapshots only
+}
+```
+- `SESSION_SNAPSHOT` payload: `{ schemaVersion: 1, state: WorldState }` (`GameSnapshotPayload`).
+- `SESSION_ACTION` payload: a `GameAction` (`JOIN`, `READY`, `UNREADY`, `START`, `INPUT` with `{left,right,pointerX}`, `PAUSE`, `RESUME`, `REMATCH`, `BACK_TO_LOBBY`).
+- `SESSION_SNAPSHOT_REQUEST` payload: `{ knownRevision: <number> }`.
+
+The owner is the only snapshot sender. Receivers reject snapshots with a lower/duplicate per-sender sequence, a non-owner `senderId`, a malformed state, or a stale revision; they request a fresh snapshot instead of applying partial state. Per-sender sequences and the owner session/epoch prevent cross-room or old-session applies. Actions are validated by the pure world layer; the owner ignores actions from non-participants/spectators and applies only valid seat/phase transitions.
+
+### Lobby actions
+
+| Action | Sender | Rule |
+| --- | --- | --- |
+| `JOIN` | guest | Seat 2 only in the lobby while empty; otherwise a spectator (a late join mid-game is ignored for seating) |
+| `READY` / `UNREADY` | seated | Lobby/playing readiness |
+| `START` | owner | Both seats filled and both ready; lobby -> playing |
+| `INPUT` | seated | Updates that seat's input while playing |
+| `PAUSE` | owner | Playing -> paused (also on MINIMIZED or a seat departure) |
+| `RESUME` | owner | Paused -> playing only when both seats and all participants are valid (`canResume`) |
+| `REMATCH` | owner | Over -> keeps seats, resets scores/lives/ready/wave, increments epoch |
+| `BACK_TO_LOBBY` | owner | Clears seat 2 and returns to the lobby (seat 1 remains) |
+
+Spectator actions are rejected; the UI exposes no controls to them.
+
+### Publishing and resync
+
+The owner ticks at 60 Hz and publishes snapshots at 30 Hz (immediately on phase/epoch changes). Guests apply snapshots, ignore stale/duplicate ones, and request a fresh snapshot after a missed/invalid snapshot. A guest that no longer sees the owner in `PARTICIPANT_LIST` latches `host-lost` (no takeover). MINIMIZED pauses the owner; NORMAL resumes only with both seats and participants present.
+
+Authoritative implementation/tests: `src/net/protocol.ts`, `src/net/session.ts`, `src/multiplayer/roomController.ts`, `src/utils/starDefender.ts`, and `tests/session.test.mjs` / `tests/multiplayerWorld.test.mjs`.

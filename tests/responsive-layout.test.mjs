@@ -29,9 +29,9 @@ test("scales overlay layout with the rendered game canvas", () => {
 test("uses the 460x640 canvas aspect in the layout rules", () => {
   assert.match(
     rule(".wrap"),
-    /width:\s*min\(460px, 100%, max\(200px, calc\(\(100svh - 130px\) \* 0\.719\)\)\)/,
+    /width:\s*min\(460px, 100%, max\(200px, calc\(\(100svh - 35px\) \* 0\.719\)\)\)/,
   );
-  assert.match(css, /100vh - 130px\) \* 0\.719/);
+  assert.match(css, /100svh - 35px\) \* 0\.719/);
   assert.match(gameComponent, /width=\{WIDTH\}/);
   assert.match(gameComponent, /height=\{HEIGHT\}/);
 });
