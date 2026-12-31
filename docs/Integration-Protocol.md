@@ -1,6 +1,6 @@
 # Integration Protocol - Star Defender Free4Talk App
 
-This document explains how External Apps communicate with Free4Talk using postMessage, handle participants, and handle display mode. Star Defender listens to the five CustomEvents on `window`, does not render profile iframes, and uses TCP for its owner-authoritative room protocol (bootstrap, snapshots, and actions); the parent app only relays MESSAGE payloads.
+This document explains how External Apps communicate with Free4Talk using postMessage, handle participants, and handle display mode. Star Defender listens to the five CustomEvents on `window`, renders participant name/avatar profile iframes in the lobby roster, and uses TCP for its owner-authoritative room protocol (bootstrap, snapshots, and actions); the parent app only relays MESSAGE payloads.
 
 ## 1. Initialize Free4Talk
 
@@ -99,7 +99,7 @@ Star Defender sends its room protocol over TCP (bootstrap, snapshots, and action
 
 ## 5. Display Participant Profiles
 
-This app does not render participant name or avatar iframes. The participant list is stored in the in-memory `free4talkStore` for diagnostics/logging. If you add profile rendering, use the protocol's iframe helpers from the app code, not a `window.antFree4Talk` export (it does not exist here).
+Star Defender renders a name iframe and an avatar iframe for every participant in the lobby roster, using the participant ID from `PARTICIPANT_LIST`. The profile content comes from Free4Talk; the app does not collect or store names or avatars. The participant list is still stored in the in-memory `free4talkStore` for diagnostics/logging. Use the profile iframe URLs from the Integration Guide directly in the app, not a `window.antFree4Talk` export (it does not exist here).
 
 ## 6. Display Mode Handling
 

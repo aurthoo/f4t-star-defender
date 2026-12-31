@@ -14,6 +14,7 @@ import {
   type WorldState,
 } from "../utils/starDefender";
 import type { MultiplayerRoom } from "../multiplayer/useMultiplayerRoom";
+import { ParticipantProfile } from "./ParticipantProfile";
 
 type Props = { room: MultiplayerRoom };
 
@@ -554,7 +555,9 @@ export default function StarDefender({ room }: Props) {
                 <span className="roster-seat">
                   {row.seat ? `P${row.seat}` : "—"}
                 </span>
-                <span className="roster-name">{row.participant.id}</span>
+                <span className="roster-name">
+                  <ParticipantProfile participantId={row.participant.id} />
+                </span>
                 <span className="roster-role">
                   {row.participant.role === "OWNER" ? "HOST" : "PLAYER"}
                 </span>

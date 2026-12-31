@@ -34,7 +34,7 @@ Based on the Free4Talk External App Integration Protocol.
 - ❌ Backend integration (use your own HTTPS backend if needed)
 - ❌ Monetization (Free4Talk apps must be free and non-commercial)
 - ❌ Collecting personal information
-- ❌ Rendering participant profile iframes (not used by this app)
+- ✅ Render participant name and avatar profile iframes in the lobby roster
 - ❌ Sending gameplay messages (the app logs incoming messages only)
 
 ## Integration Protocol
@@ -87,7 +87,7 @@ There is no `window.antFree4Talk` export in this app. Star Defender logs incomin
 
 ### 5. Display Participant Profiles
 
-This app does not render participant name or avatar iframes. The participant list is stored in the in-memory `free4talkStore` for diagnostics/logging. Add profile rendering only if a feature requires it.
+This app renders a name iframe and an avatar iframe for every participant in the lobby roster, using the participant ID from `PARTICIPANT_LIST`. The profile content comes from Free4Talk; the app does not collect or store names or avatars. The participant list is still stored in the in-memory `free4talkStore` for diagnostics/logging.
 
 ### 6. Display Mode Handling
 
@@ -272,7 +272,7 @@ Contact Email: developer@example.com
 - [ ] Reload shows the persisted best and mute state
 - [ ] Share score copies the score/wave/URL (or falls back cleanly)
 - [ ] Messages sent and received via TCP/UDP (if used)
-- [ ] Profile iframes render correctly (if used)
+- [ ] Profile iframes render for each roster participant
 
 ### Before Publishing
 

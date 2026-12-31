@@ -33,7 +33,7 @@ This document explains important limitations, privacy requirements, supported fe
 - ❌ Backend integration (use your own HTTPS backend if needed)
 - ❌ Monetization (Free4Talk apps must be free and non-commercial)
 - ❌ Collecting personal information
-- ❌ Rendering participant profile iframes (not used by this app)
+- ✅ Render participant name and avatar profile iframes in the lobby roster
 - ❌ Sending gameplay messages (the app logs incoming messages only)
 
 ## Technical Requirements

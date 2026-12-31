@@ -173,7 +173,7 @@ See `tests/harness/README.md` for the servers, scenario, driver, and exact resul
 - [ ] Pause via MINIMIZED: owner/guest see PAUSED; NORMAL resumes with valid seats; a mid-round seat departure pauses and auto-resumes when refilled; owner departure latches host-lost (no takeover)
 - [ ] Owner END ROUND / game over: REMATCH keeps seats and resets scores; BACK TO LOBBY clears seat 2; non-owner sees "waiting for the host"
 - [ ] Reload: lobby/best/mute restore; the local best persists while shared state does not
-- [ ] Share score / messages (if used); profile iframes render correctly (if used)
+- [ ] Share score / messages (if used); profile iframes render for each roster participant
 - [ ] `pnpm test`, `pnpm lint`, `pnpm build` green
 
 ## Publishing
